@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiRequest } from "../lib/api";
 import { setAuthToken } from "../lib/auth";
@@ -16,6 +16,46 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
   const [organizationName, setOrganizationName] = useState("Demo Studio");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  const [oidcEnabled, setOidcEnabled] = useState(false);
+  const [finishingSso, setFinishingSso] = useState(false);
+  const ssoHandled = useRef(false);
+
+  useEffect(() => {
+    if (mode !== "login" || ssoHandled.current) return;
+    ssoHandled.current = true;
+    const url = new URL(window.location.href);
+    const result = url.searchParams.get("oidc");
+    if (result) {
+      url.searchParams.delete("oidc");
+      window.history.replaceState(window.history.state, "", url);
+    }
+    if (result === "complete") {
+      setFinishingSso(true);
+      void fetch("/api/auth/oidc/session", { method: "POST" })
+        .then(async (response) => {
+          if (!response.ok) throw new Error("Session exchange failed");
+          const { token } = await response.json() as { token: string };
+          setAuthToken(token);
+          router.replace("/dashboard");
+        })
+        .catch(() => {
+          setFinishingSso(false);
+          setMessage("Single sign-on could not be completed. Please try again.");
+        });
+    } else if (result === "unassigned") {
+      setMessage("This identity isn’t linked. Ask your workspace administrator for an invitation and use SSO before setting an OpenReview password.");
+    } else if (result === "error") {
+      setMessage("Single sign-on could not be completed. Please try again.");
+    }
+    void fetch("/api/auth/oidc/status", { cache: "no-store" })
+      .then(async (response) => {
+        if (response.ok) {
+          const status = await response.json() as { enabled?: boolean };
+          setOidcEnabled(status.enabled === true);
+        }
+      })
+      .catch(() => {});
+  }, [mode, router]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -64,6 +104,20 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
             </a>
           </div>
 
+          {oidcEnabled ? (
+            <div className="mb-5 space-y-4">
+              {finishingSso ? (
+                <p className="text-center text-sm text-frame-muted" role="status">Finishing single sign-on…</p>
+              ) : (
+                <a className="frame-btn-primary flex w-full justify-center" href="/api/auth/oidc/start">
+                  Continue with Preview Lab SSO
+                </a>
+              )}
+              <p className="border-t border-frame-muted/20 pt-3 text-center text-xs text-frame-muted">
+                Or sign in with your OpenReview account
+              </p>
+            </div>
+          ) : null}
           <form className="space-y-4" onSubmit={handleSubmit}>
             {mode === "register" ? (
               <>
@@ -88,7 +142,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
               <input className="frame-input mt-2" type="password" value={password} onChange={(event) => setPassword(event.target.value)} />
             </label>
 
-            <button className="frame-btn-primary w-full" disabled={loading} type="submit">
+            <button className="frame-btn-primary w-full" disabled={loading || finishingSso} type="submit">
               {loading ? "Working…" : mode === "login" ? "Login to workspace" : "Create account"}
             </button>
           </form>
@@ -96,7 +150,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
           <p className="mt-5 rounded-lg border border-frame-accent/30 bg-frame-accent/10 px-4 py-3 text-sm text-indigo-100">
             Demo: demo@openreview.local / openreview-demo
           </p>
-          {message ? <p className="mt-4 text-sm text-amber-200">{message}</p> : null}
+          {message ? <p className="mt-4 text-sm text-amber-200" role="alert">{message}</p> : null}
         </div>
       </section>
     </main>

@@ -1,4 +1,5 @@
 import cors from "@fastify/cors";
+import cookie from "@fastify/cookie";
 import helmet from "@fastify/helmet";
 import jwt from "@fastify/jwt";
 import multipart from "@fastify/multipart";
@@ -11,6 +12,7 @@ import { serializeJson } from "./lib/serialize.js";
 import { reportServerError } from "./lib/sentry.js";
 import { registerAssetRoutes } from "./routes/assets.js";
 import { registerAuthRoutes } from "./routes/auth.js";
+import { registerOidcRoutes } from "./routes/oidc.js";
 import { registerEventRoutes } from "./routes/events.js";
 import { registerFolderRoutes } from "./routes/folders.js";
 import { registerHealthRoutes } from "./routes/health.js";
@@ -33,7 +35,7 @@ export async function buildApp() {
         req(request) {
           return {
             method: request.method,
-            url: request.url,
+            url: request.url?.split("?")[0],
             requestId: request.headers["x-request-id"]
           };
         }
@@ -75,6 +77,7 @@ export async function buildApp() {
     timeWindow: process.env.RATE_LIMIT_WINDOW ?? "1 minute"
   });
   await app.register(jwt, { secret: jwtSecret });
+  await app.register(cookie);
   await app.register(multipart);
 
   app.setReplySerializer((payload) => serializeJson(payload));
@@ -104,6 +107,7 @@ export async function buildApp() {
   await registerHealthRoutes(app);
   await registerMetricsRoutes(app);
   await registerAuthRoutes(app);
+  await registerOidcRoutes(app);
   await registerMeRoutes(app);
   await registerOrganizationRoutes(app);
   await registerProjectRoutes(app);
