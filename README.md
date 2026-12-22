@@ -99,6 +99,16 @@ pnpm dev
 
 Full guide: [deploy/README.md](deploy/README.md)
 
+### Optional OpenID Connect sign-in
+
+Run the Prisma migrations, and set these variables on the API:
+
+- `OIDC_ISSUER`: the HTTPS issuer URL, such as `https://auth.example.com/realms/preview`.
+- `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`: the confidential OIDC client credentials.
+- `OIDC_PUBLIC_ORIGIN`: the HTTPS browser origin, without a trailing slash. Route `/api/*` on this origin to the API, stripping the `/api` prefix.
+
+Enable Authorization Code flow with PKCE (`S256`) and register exactly `<OIDC_PUBLIC_ORIGIN>/api/auth/oidc/callback` as the client redirect URI. Keep provider access restricted to your intended reviewers. Invite the reviewer to their OpenReview workspace using their provider-verified email address. They must use SSO before setting an OpenReview password, while their invitation is valid. Later sign-ins use the linked issuer and subject and keep the assigned OpenReview roles. Accounts with an existing password are not linked automatically by email. With no OIDC variables, local sign-in remains available and the SSO option is hidden.
+
 ### Option A — Build on the server
 
 ```bash

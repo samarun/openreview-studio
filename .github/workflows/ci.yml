@@ -7,7 +7,7 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     services:
       postgres:
@@ -27,19 +27,15 @@ jobs:
         image: redis:7
         ports:
           - 6379:6379
-      minio:
-        image: minio/minio:latest
+      s3:
+        image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
         env:
-          MINIO_ROOT_USER: openreview
-          MINIO_ROOT_PASSWORD: openreview-secret
+          RUSTFS_ACCESS_KEY: openreview
+          RUSTFS_SECRET_KEY: openreview-secret
+          RUSTFS_VOLUMES: /data
+          RUSTFS_CONSOLE_ENABLE: "false"
         ports:
           - 9000:9000
-        options: >-
-          --health-cmd "curl -f http://localhost:9000/minio/health/live || exit 1"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        command: server /data --console-address ":9001"
 
     env:
       DATABASE_URL: postgresql://openreview:openreview@localhost:5432/openreview
@@ -74,19 +70,26 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Setup MinIO buckets
+      - name: Create S3 test buckets
         run: |
-          for i in $(seq 1 30); do
-            if curl -sf http://localhost:9000/minio/health/live; then
-              break
-            fi
-            sleep 2
-          done
-          docker run --rm --network host minio/mc:RELEASE.2024-11-21T17-21-54Z \
-            /bin/sh -c "
-              mc alias set local http://localhost:9000 openreview openreview-secret &&
-              mc mb --ignore-existing local/originals local/proxies
-            "
+          curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 2 \
+            --max-time 5 http://localhost:9000/health
+          node --input-type=module <<'JS'
+          import { CreateBucketCommand, S3Client } from "@aws-sdk/client-s3";
+
+          const client = new S3Client({
+            endpoint: process.env.S3_ENDPOINT,
+            region: process.env.S3_REGION,
+            forcePathStyle: true,
+            credentials: {
+              accessKeyId: process.env.S3_ACCESS_KEY_ID,
+              secretAccessKey: process.env.S3_SECRET_ACCESS_KEY,
+            },
+          });
+          for (const Bucket of [process.env.S3_BUCKET_ORIGINALS, process.env.S3_BUCKET_PROXIES]) {
+            await client.send(new CreateBucketCommand({ Bucket }));
+          }
+          JS
 
       - name: Generate Prisma client
         run: pnpm db:generate
@@ -108,6 +111,9 @@ jobs:
 
       - name: Seed guard test
         run: node --import tsx --test tests/seed-guard.test.ts
+
+      - name: Sentry privacy test
+        run: node --import tsx --test tests/sentry-privacy.test.ts
 
       - name: Install Playwright browsers
         run: pnpm exec playwright install chromium --with-deps
