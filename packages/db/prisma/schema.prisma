@@ -43,6 +43,17 @@ model User {
   auditLogs        AuditLog[]
   notifications    Notification[]
   inviteTokens     InviteToken[]
+  oidcIdentities   OidcIdentity[]
+}
+
+model OidcIdentity {
+  issuer  String
+  subject String
+  userId  String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([issuer, subject])
+  @@unique([userId, issuer])
 }
 
 model InviteToken {
